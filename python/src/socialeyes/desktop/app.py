@@ -118,6 +118,32 @@ class Api:
         return copy_example(new_id.strip())
 
     @_reply
+    def studies_pack(self, folder: str) -> dict:
+        """Pack the study into bundles/<id>-v<version>.socialeyes, for installing on another computer."""
+        from ..study.bundle import pack
+
+        r = pack(folder)
+        r["bundles_dir"] = str(Path(r["path"]).parent)
+        return r
+
+    @_reply
+    def studies_pick_bundle(self) -> dict | None:
+        """A .socialeyes file chosen in the system dialog, and what installing it would do; None if cancelled."""
+        import webview
+
+        from ..study.bundle import inspect
+
+        chosen = self._window.create_file_dialog(webview.FileDialog.OPEN, directory=str(Path.home() / "Downloads"),
+                                                 file_types=("SocialEyes study (*.socialeyes)", "All files (*.*)"))
+        return inspect(chosen[0]) if chosen else None
+
+    @_reply
+    def studies_install(self, bundle: str, replace: bool = False) -> dict:
+        from ..study.bundle import install
+
+        return install(bundle, replace=replace)
+
+    @_reply
     def content(self, folder: str) -> dict:
         from .images import sources
         from .studies import content_checklist

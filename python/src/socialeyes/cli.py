@@ -11,6 +11,8 @@
     socialeyes load STUDY_DIR [--serial S] [--update-app] [--anyway]
     socialeyes unload STUDY_DIR [--serial S]
     socialeyes folders STUDY_DIR [--data DIR] [--second-copy DIR|none]
+    socialeyes pack STUDY_DIR [-o FILE.socialeyes]
+    socialeyes install FILE.socialeyes [--replace]
     socialeyes app [--debug]
 """
 from __future__ import annotations
@@ -518,6 +520,61 @@ def cmd_folders(args) -> int:
     return 0
 
 
+def _mb(n: int) -> str:
+    return f"{n / 1e6:.1f} MB"
+
+
+def cmd_pack(args) -> int:
+    from .study.bundle import BundleError, pack
+
+    try:
+        r = pack(args.study, args.out)
+    except BundleError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    for w in r["warnings"]:
+        print(f"warning: {w}", file=sys.stderr)
+    print(f"Packed {r['id']} version {r['version']}: {r['files']} files, {_mb(r['bytes'])}")
+    print(f"  {r['path']}")
+    print(f"  checked: unpacks and compiles to the same phone package ({r['package_sha256'][:16]})")
+    if r["not_used"]:
+        print(f"  also packed, though the study doesn't use them ({len(r['not_used'])}): "
+              + ", ".join(r["not_used"][:10]) + (" ..." if len(r["not_used"]) > 10 else ""))
+    print("On the other computer: socialeyes install " + Path(r["path"]).name
+          + "  (or the desktop app: Studies > Install a study package)")
+    return 0
+
+
+def cmd_install(args) -> int:
+    from .study.bundle import BundleError, inspect, install
+
+    try:
+        info = inspect(args.bundle)
+        print(f"{info['title'] or info['id']} ({info['id']}, version {info['version']}), packed {info['created']} "
+              f"with SocialEyes {info['socialeyes_version']}: {info['files']} files, {_mb(info['bytes'])}")
+        r = install(args.bundle, replace=args.replace)
+    except BundleError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    for w in r["warnings"]:
+        print(f"warning: {w}", file=sys.stderr)
+    if r["state"] == "installed":
+        print(f"Already installed, with the same files: {r['folder']}")
+        return 0
+    if r["replaced"]:
+        print(f"The study that was there is now in {r['replaced']}")
+    print(f"Installed: {r['folder']}")
+    if r["identical"] is True:
+        print("  checked: it compiles to exactly the phone package that was packed")
+    elif r["identical"] is False:
+        print("warning: it compiles to a different phone package than the one packed, although SocialEyes is the "
+              "same version. Compare the two computers before collecting data.", file=sys.stderr)
+    else:
+        print("  (packed with another SocialEyes version, so the phone package can't be compared)")
+    print(f"Next: socialeyes load {r['folder']}")
+    return 0
+
+
 def cmd_app(args) -> int:
     try:
         import webview  # noqa: F401
@@ -684,6 +741,17 @@ def main(argv: list[str] | None = None) -> int:
     fo.add_argument("--clear-after-unload", choices=["on", "off"],
                     help="on: delete each session from the phone as soon as it is unloaded and checked (default off)")
     fo.set_defaults(func=cmd_folders)
+
+    pk = sub.add_parser("pack", help="pack a finished study into one .socialeyes file to install on another computer")
+    pk.add_argument("study", help="study folder (or its study.yaml)")
+    pk.add_argument("-o", "--out", help="bundle file (default: bundles/<study id>-v<version>.socialeyes)")
+    pk.set_defaults(func=cmd_pack)
+
+    ins = sub.add_parser("install", help="install a .socialeyes study bundle into this computer's studies folder")
+    ins.add_argument("bundle", help="the .socialeyes file")
+    ins.add_argument("--replace", action="store_true",
+                     help="if a different study with its id is here, move it to studies_replaced/ and install this one")
+    ins.set_defaults(func=cmd_install)
 
     a = sub.add_parser("app", help="open the desktop app (design studies in a window)")
     a.add_argument("--debug", action="store_true", help="allow the browser developer tools (right-click > Inspect)")

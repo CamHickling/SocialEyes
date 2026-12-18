@@ -51,6 +51,20 @@ done on the command line (`socialeyes --help`); the README has the details.
 3. Change what needs changing in **Design**, **Save**, and load again. Before anyone takes part,
    edits are free; once sessions exist, changes that would break them ask for a new version.
 
+### Running it on another computer (a pilot lab)
+
+On **Studies**, **Package** next to the study writes one file, `bundles/<study id>-v<version>.socialeyes`,
+and checks it: unpacked and compiled, it gives the same phone package as your study folder. Copy
+that file to the other lab's laptop. There, on **Studies**, **Install a study package…** checks every
+file against the package and puts the study in the studies folder, ready for **Load onto phone**.
+Installing never writes over a study: a different study with the same id is only replaced when you
+say so, and then moved to `studies_replaced/`, not deleted. Each install is noted in
+`study_installs.csv`. From the command line: `socialeyes pack STUDY_DIR` and
+`socialeyes install FILE.socialeyes`.
+
+A package holds everything in the study folder (except backups and hidden files). If the folder
+holds files the study doesn't use, packing lists them: check none is private before sending it.
+
 ## 4. Collect data
 
 Follow [Running a session](RUNNING_A_SESSION.md). At the end of each day: **Data**, **Copy from the

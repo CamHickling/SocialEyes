@@ -1,0 +1,21 @@
+post_id,variant,order,account_id,text,like_count
+set01,,1,acc2,Love this street!,4
+set01,,2,acc3,The light here is so good,3
+set02,,1,acc3,Where is this?,1
+set02,,2,acc4,Need to visit,1
+set03,,1,acc4,Such a nice day for it,2
+set03,,2,acc5,Those flowers!,2
+set04,,1,acc5,The light here is so good,3
+set04,,2,acc6,Love this street!,4
+set05,,1,acc6,Need to visit,1
+set05,,2,acc1,Where is this?,1
+set06,,1,acc1,Those flowers!,2
+set06,,2,acc2,Such a nice day for it,2
+set07,,1,acc3,Love this street!,4
+set07,,2,acc4,The light here is so good,3
+set08,,1,acc4,Where is this?,1
+set08,,2,acc5,Need to visit,1
+set09,,1,acc5,Such a nice day for it,2
+set09,,2,acc6,Those flowers!,2
+set10,,1,acc5,The light here is so good,3
+set10,,2,acc1,Love this street!,4

@@ -31,7 +31,7 @@
       setup: null, setupOpen: false, setupNote: null, setupError: null },
     // Data tab: the study's folders and register, the phone's sessions, the last unload
     data: { status: null, unload: null, export: null, faces: null, gaze: null, heatmaps: null, blur: false, by: "cell", unblind: false, unblindForm: false, researcher: "", typed: "", error: null },
-    studies: { list: null, newId: "", error: null },
+    studies: { list: null, newId: "", error: null, packed: null, installed: null },
     files: { result: null, missingOnly: true, error: null },   // the study folder's files (Design > Content)
     // Design > Content: adding images from a folder, and the image check
     images: { match: null, assign: {}, replace: false, copied: null, report: null, resized: null, error: null },
@@ -1017,13 +1017,30 @@
     let html = `<h2>Studies</h2>`;
     if (ui.desktopError) html += `<p class="error-box">${esc(ui.desktopError)}</p>`;
     if (S.error) html += `<p class="error-box">${esc(S.error)}</p>`;
+    if (S.packed) {
+      const p = S.packed;
+      html += `<div class="ok-box"><p>Packed <b>${esc(p.id)}</b> version ${esc(p.version)}: ${p.files} files, ${(p.bytes / 1e6).toFixed(1)} MB. Checked: it unpacks and compiles to the same phone package.</p>
+        <p>${btn("open-path:" + p.bundles_dir, esc(p.path), "link")}</p>
+        <p class="hint">Copy this file to the other computer and choose <i>Install a study package…</i> there.</p>
+        ${p.not_used.length ? `<p class="hint">Also packed, though the study doesn't use them: ${p.not_used.slice(0, 10).map((f) => `<code>${esc(f)}</code>`).join(", ")}${p.not_used.length > 10 ? " …" : ""}. Check that nothing private is among them before sending it.</p>` : ""}
+        ${p.warnings.length ? `<p class="hint">${p.warnings.length} warning${p.warnings.length === 1 ? "" : "s"}: open the study to see them.</p>` : ""}</div>`;
+    }
+    if (S.installed) {
+      const r = S.installed;
+      html += `<div class="ok-box"><p>${r.state === "installed" ? "Already installed, with the same files" : "Installed"}: <b>${esc(r.title || r.id)}</b> version ${esc(r.version)} ${btn("open-path:" + r.folder, "Show folder", "link")}</p>
+        ${r.replaced ? `<p class="hint">The study that was there is now in ${btn("open-path:" + r.replaced, esc(r.replaced), "link")}</p>` : ""}
+        ${r.identical === true ? `<p class="hint">Checked: it compiles to exactly the phone package that was packed.</p>` : ""}
+        ${r.identical === false ? `<p class="error-box">It compiles to a different phone package than the one packed, although SocialEyes is the same version. Compare the two computers before collecting data.</p>` : ""}
+        ${r.identical === null && r.state !== "installed" ? `<p class="hint">Packed with another SocialEyes version, so the phone package can't be compared.</p>` : ""}
+        <p class="hint">Next: open it, then <i>Phone</i> &gt; <i>Load onto phone</i>.</p></div>`;
+    }
     if (!L) return html + `<p class="hint">${esc(ui.busy || "Loading…")}</p>`;
     html += L.studies.length ? `<div class="table-wrap"><table class="register studies"><thead><tr><th>Study</th><th>Status</th><th>Sessions</th><th></th></tr></thead><tbody>
       ${L.studies.map((s, i) => `<tr>
         <td><b>${esc(s.title || s.id)}</b><br><span class="hint">${esc(s.id)} · version ${esc(s.version)}</span></td>
         <td><span class="status ${STATUS[s.status]}">${esc(s.status)}${s.status === "designing" ? ` · ${s.n_errors} problem${s.n_errors === 1 ? "" : "s"}` : ""}</span></td>
         <td>${s.n_sessions || "–"}${s.last_session ? `<br><span class="hint">last ${esc(s.last_session.slice(0, 10))}</span>` : ""}</td>
-        <td class="end">${btn(`study-open:${i}`, "Open", "", dis)}</td>
+        <td class="end">${btn(`study-open:${i}`, "Open", "", dis)} ${s.status === "designing" ? "" : btn(`study-pack:${i}`, "Package", "link", `${dis} title="One .socialeyes file that installs this study on another computer, e.g. a pilot lab's laptop"`)}</td>
       </tr>`).join("")}</tbody></table></div>`
       : `<p class="hint">No studies yet. The quickest start: copy the example below (a complete 2 x 2 x 2 study with placeholder images) and open the guide <i>Your first study</i>. Or start a new study from scratch.</p>`;
     html += guidesLine();
@@ -1035,7 +1052,8 @@
       <div class="row new-study">${btn("studies-new-blank", "New study", "primary", dis)}
         <span class="hint">or copy the example as</span>
         <input type="text" id="new-study-id" placeholder="study id, e.g. body_image_1" title="Letters, digits, _ and - (no spaces): it names the study's folder and data" value="${esc(S.newId)}">${btn("studies-copy", "Copy", "", dis)}
-        ${btn("open-folder", "Open a folder…", "link", dis)}</div>
+        ${btn("open-folder", "Open a folder…", "link", dis)}
+        ${btn("studies-install", "Install a study package…", "link", `${dis} title="Install a .socialeyes file packed on another computer"`)}</div>
       <p class="hint">${btn("open-path:" + L.root, esc(L.root), "link")} ${btn("studies-refresh", "Refresh", "link", dis)}</p>`;
     return html;
   }
@@ -1104,6 +1122,34 @@
         S.newId = "";
         if (await openStudyAt(folder)) ui.tab = "design";
         S.list = null;
+      } catch (e) { S.error = e.message; }
+      render();
+    } else if (name === "study-pack") {
+      S.error = S.installed = S.packed = null;
+      try { S.packed = await bridge("studies_pack", "Packing and checking the study…", L.studies[Number(args[0])].folder); }
+      catch (e) { S.error = e.message; }
+      render();
+    } else if (name === "studies-install") {
+      S.error = S.installed = S.packed = null;
+      try {
+        const info = await bridge("studies_pick_bundle", "Reading the package…");
+        if (!info) { render(); return; }
+        const what = `${info.title || info.id} (${info.id}, version ${info.version}), packed ${(info.created || "").slice(0, 10)}`;
+        let replace = false;
+        if (info.state === "exists") {
+          if (info.existing_sessions && !(Number(info.version) > Number(info.existing_version))) {
+            S.error = `This computer's ${info.id} has ${info.existing_sessions} session(s) on version ${info.existing_version}; the package is version ${info.version}. Only a higher version can replace a study that has collected data. Nothing was changed.`;
+            render(); return;
+          }
+          if (!confirm(`${info.folder} already holds a different study${info.existing_version != null ? ` (version ${info.existing_version})` : ""}.\n\n`
+            + `OK: move it to studies_replaced (nothing is deleted) and install ${what}.\nCancel: change nothing.`)) { render(); return; }
+          replace = true;
+        } else if (info.state === "new" && !confirm(`Install ${what}?\n\n${info.files} files into ${info.folder}`)) { render(); return; }
+        S.installed = await bridge("studies_install", "Installing and checking the study…", info.bundle, replace);
+        S.list = null;
+        render();
+        await studiesRefresh();
+        return;
       } catch (e) { S.error = e.message; }
       render();
     }
@@ -1927,7 +1973,8 @@
         if (ui.tab === "design" && (ui.section === "content" || ui.section === "procedure") && !ui.files.result && !ui.busy) { render(); filesRefresh(); return; }
         break;
       case "studies-refresh": studiesRefresh(); return;
-      case "study-open": case "study-goto": case "studies-new-blank": case "studies-copy": studiesAct(name, args); return;
+      case "study-open": case "study-goto": case "studies-new-blank": case "studies-copy":
+      case "study-pack": case "studies-install": studiesAct(name, args); return;
       case "files-refresh": filesRefresh(); return;
       case "open-path": bridge("open_path", null, args.join(":")).catch((e) => { ui.desktopError = e.message; render(); }); return;
       case "data-refresh": dataRefresh(); return;

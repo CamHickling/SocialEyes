@@ -895,6 +895,14 @@ socialeyes phone-check studies/example              # is the phone ready? (chang
 socialeyes load studies/example                     # check, compile and copy the study to the phone
 ```
 
+To run a finished study on another computer (a pilot lab's laptop), pack it into one file and
+install it there; both steps check every file, and installing never writes over a study:
+
+```powershell
+socialeyes pack studies/pilot1                      # -> bundles/pilot1-v1.socialeyes (checked)
+socialeyes install pilot1-v1.socialeyes             # -> studies/pilot1, then: socialeyes load studies/pilot1
+```
+
 `socialeyes load` (and the desktop app's **Phone** tab, which does the same) checks the
 study and the phone, installs the SocialEyes app if it is missing, compiles the study and
 copies it to the phone, then checks every file's SHA-256 on the phone before it replaces
@@ -1087,6 +1095,7 @@ python/
     study/design.py      counterbalancing, assignment, feed ordering, sync code
     study/aoi.py         areas of interest
     study/compiler.py    loads + cross-checks a study folder, writes plans
+    study/bundle.py      .socialeyes study packages (`socialeyes pack` / `install`)
     session/             reads session logs: gestures, exposure, touch->AOI,
                          occlusion, quality; simulate.py writes fake sessions
     desktop/             the desktop app (`socialeyes app`): window, study folders, study list,

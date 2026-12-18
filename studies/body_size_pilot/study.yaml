@@ -1,0 +1,108 @@
+# Body size and viewing (pilot): how body dissatisfaction (self-report) relates to viewing and
+# scrolling of posts showing different body sizes. Stimuli: the researcher's Test Stimuli folder,
+# 10 sets of one street scene in three versions: control (no person), small body, large body.
+#   - body_size is between-subject: each participant is assigned one version (control, small or
+#     large) and sees all 10 sets in that version; groups are assigned in balanced blocks of 3
+#   - feed order is shuffled per participant
+#   - one interest area per image, the whole image ("photo"; tables: gaze_photo_ms, gaze_photo_first_s); its condition is the post's
+#     body_size level, which every table carries
+#   - no fillers yet: add filler posts (role filler) to hide the manipulation in a real study
+# Image sizes (posts are shown whole, at their own aspect ratio):
+#   set01_control: 1086x1448 (from 'Set 1 - Control.png')
+#   set01_large: 1086x1448 (from 'Set 1 - Large.png')
+#   set01_small: 1086x1448 (from 'Set 1 - Small.png')
+#   set02_control: 1122x1402 (from 'Set 2 - Control.png')
+#   set02_large: 1122x1402 (from 'Set 2 - Large.png')
+#   set02_small: 1122x1402 (from 'Set 2 - Small.png')
+#   set03_control: 1024x1536 (from 'Set 3 - Control.png')
+#   set03_large: 1024x1536 (from 'Set 3 - Large.png')
+#   set03_small: 1024x1536 (from 'Set 3 - Small.png')
+#   set04_control: 1086x1448 (from 'Set 4 - Control.png')
+#   set04_large: 1086x1448 (from 'Set 4 - Large.png')
+#   set04_small: 1086x1448 (from 'Set 4 - Small.png')
+#   set05_control: 1199x1312 (from 'Set 5 - Control.png')
+#   set05_large: 1086x1448 (from 'Set 5 - Large.png')
+#   set05_small: 1086x1448 (from 'Set 5 - Small.png')
+#   set06_control: 720x720 (from 'Set 6 - Control.png')
+#   set06_large: 720x720 (from 'Set 6 - Large.png')
+#   set06_small: 720x720 (from 'Set 6 - Small.png')
+#   set07_control: 720x720 (from 'Set 7 - Control.png')
+#   set07_large: 720x720 (from 'Set 7 - Large.png')
+#   set07_small: 720x720 (from 'Set 7 - Small.png')
+#   set08_control: 1024x1536 (from 'Set 8 - Control.png')
+#   set08_large: 1024x1536 (from 'Set 8 - Large.png')
+#   set08_small: 1024x1536 (from 'Set 8 - Small.png')
+#   set09_control: 1086x1448 (from 'Set 9 Control.png')
+#   set09_large: 1086x1448 (from 'Set 9 - Large.png')
+#   set09_small: 1086x1448 (from 'Set 9 - Small.png')
+#   set10_control: 1086x1448 (from 'Set 10 - Control.png')
+#   set10_large: 1086x1448 (from 'Set 10 - Large.png')
+#   set10_small: 1086x1448 (from 'Set 10 - Small.png')
+id: body_size_pilot
+title: PLAN lab demo           # was: Body size and viewing (pilot)
+version: 2                     # 2: body_size changed from within- to between-subjects (18 Dec 2026)
+seed: 20261214                 # change it and every plan changes; never change it mid-study
+
+platform:
+  name: Pictogram              # never use a real platform's name or logo
+  theme: light
+  participant_handle: you
+
+markers:                       # AprilTags in the feed's bars, so the Neon can find the phone
+  on_screen: {steps: [val1, feed, val2], layout: bars, family: tag16h5, size_mm: 10, side_inset_mm: 3, edge_gap_mm: 2}
+
+display:
+  brightness: 0.30             # Motorola Edge 40 Pro settings test, 21 Oct 2026
+
+neon:
+  scene_exposure: {mode: auto, brightness: -32}
+
+factors:
+  - name: body_size
+    design: between
+    levels: [control, small, large]
+    sets:
+      image_version: "{level}"
+
+feed:
+  order: shuffle
+  lead_in_fillers: 0
+  max_run_same_cell: 2
+  min_fillers_between_critical: 0
+  done_button_after_s: 60
+  time_limit_s: null
+  allow_likes: true
+  allow_comment_typing: true
+
+logging:
+  touches: true
+  sensors: false
+  screen_recording: false
+  front_camera: {enabled: false, resolution: 720p, fps: 30, steps: [feed]}
+
+procedure:
+  - {id: welcome, type: instructions, title: Welcome,
+     text: "Please browse the feed as you normally would."}
+  - {id: cal1, type: marker_calibration, duration_s: 4}
+  - {id: val1, type: validation, points: 9}
+  - {id: feed, type: feed}
+  - {id: cal2, type: marker_calibration}
+  - {id: val2, type: validation, points: 9}
+  # PLACEHOLDER: replace these items with the lab's validated body dissatisfaction scale
+  # (keep the ids short and stable; they become the column names).
+  - id: body_dissatisfaction
+    type: questionnaire
+    title: About you
+    items:
+      - {id: bd1, kind: likert, points: 7, min_label: "Strongly disagree", max_label: "Strongly agree",
+         text: "PLACEHOLDER item 1: I am satisfied with the shape of my body."}
+      - {id: bd2, kind: likert, points: 7, min_label: "Strongly disagree", max_label: "Strongly agree",
+         text: "PLACEHOLDER item 2: I wish my body looked different."}
+      - {id: bd3, kind: vas, min_label: "Not at all", max_label: "Extremely",
+         text: "PLACEHOLDER item 3: How dissatisfied are you with your body right now?"}
+  - {id: end, type: end}
+
+participants:
+  n_plans: 30                  # blocks of 3 (one per group, 10 per group); recruit in multiples of 3
+  id_prefix: P
+  id_digits: 3
