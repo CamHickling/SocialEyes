@@ -711,21 +711,95 @@
       ${btn("preview-refresh", "Refresh", "link", dis)}
       <label class="check"><input type="checkbox" id="preview-conditions" ${P.conditions ? "checked" : ""}> <span>Show each post's condition</span></label></div>
       ${r.group ? `<p class="hint">Group: ${esc(r.group)}</p>` : ""}`;
-    const posts = r.posts.map((p) => `
-      <article class="pv-post">
-        <div class="pv-head">${p.avatar ? `<img class="pv-av" src="${p.avatar}" alt="">` : `<span class="pv-av"></span>`}<b>${esc(p.handle)}</b>${p.verified ? " ✓" : ""}
-          ${P.conditions ? `<span class="pv-cond ${p.role}">${esc(p.role === "critical" ? p.cell : "filler")}</span>` : ""}</div>
+    return html + pvPhone(r, P.conditions);
+  }
+
+  // The preview's phone, drawn like the phone app's feed (android/.../ui/PostCard.kt, FeedScreen.kt,
+  // FeedIcons.kt): the same icons (copied from FeedIcons, our own drawings), sizes in dp as CSS px on
+  // a 411-px-wide screen (the Motorola Edge 40 Pro's width), the wordmark in Grand Hotel (OFL).
+  const PV_ICONS = {
+    heart: `<path d="M12 20.6C12 20.6 2.6 14.9 2.6 8.7C2.6 5.7 4.9 3.5 7.6 3.5C9.5 3.5 11.1 4.6 12 6.2C12.9 4.6 14.5 3.5 16.4 3.5C19.1 3.5 21.4 5.7 21.4 8.7C21.4 14.9 12 20.6 12 20.6Z"/>`,
+    comment: `<path d="M19.3 16.2A9 9 0 1 0 16.2 19.3L21.2 21.2Z"/>`,
+    share: `<path d="M21.5 3L2.5 9.3L9.6 13.2L13.5 21.5Z"/><path d="M21.5 3L9.6 13.2"/>`,
+    bookmark: `<path d="M19 21L12 14.9L5 21V3.5H19Z"/>`,
+    home: `<path class="fill" fill-rule="evenodd" d="M2.5 10.2L12 2.6L21.5 10.2V21.5H2.5Z M9.4 21.5V15.3H14.6V21.5Z"/>`,
+    search: `<circle cx="10.5" cy="10.5" r="7.3"/><path d="M15.9 15.9L21.4 21.4"/>`,
+    create: `<rect x="2.8" y="2.8" width="18.4" height="18.4" rx="5"/><path d="M12 7.6V16.4M7.6 12H16.4"/>`,
+    reels: `<rect x="2.8" y="2.8" width="18.4" height="18.4" rx="5"/><path d="M2.8 8.2H21.2M8.6 2.9L11.4 8.1M14.4 2.9L17.2 8.1"/><path class="fill" d="M10 11.4L15.4 14.7L10 18Z"/>`,
+    messages: `<path d="M4.7 17.3A9.3 9.3 0 1 1 7.8 20.1L2.8 21.3Z"/><path d="M7.3 14.2L10.6 10.4L13.2 12.6L16.7 9.3"/>`,
+    chevron: `<path d="M6.5 9.5L12 15L17.5 9.5"/>`,
+    more: `<circle class="fill" cx="12" cy="5" r="1.6"/><circle class="fill" cx="12" cy="12" r="1.6"/><circle class="fill" cx="12" cy="19" r="1.6"/>`,
+    info: `<circle cx="12" cy="12" r="9"/><path d="M12 11V16.5"/><circle class="fill" cx="12" cy="7.8" r="1.1"/>`,
+  };
+  const pvIcon = (name, size, cls = "") => `<svg class="pv-ic ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${PV_ICONS[name]}</svg>`;
+
+  /** The blue scalloped badge with a white tick (FeedIcons.VerifiedBadge). */
+  function pvVerified(size = 12) {
+    const pts = [];
+    for (let i = 0; i < 32; i++) {
+      const r = i % 2 ? 0.84 * 12 : 12, a = Math.PI * i / 16 - Math.PI / 2;
+      pts.push(`${(12 + r * Math.cos(a)).toFixed(2)},${(12 + r * Math.sin(a)).toFixed(2)}`);
+    }
+    return `<svg class="pv-badge" width="${size}" height="${size}" viewBox="0 0 24 24" aria-label="verified"><polygon points="${pts.join(" ")}" fill="#0095F6"/><path d="M7.2 12.5L10.8 15.8L17 9.1" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
+
+  /** The participant's own picture: a grey head and shoulders (FeedIcons.DefaultAvatar). */
+  const pvDefaultAvatar = (size) => `<svg class="pv-av" width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true"><clipPath id="pvc${size}"><circle cx="50" cy="50" r="50"/></clipPath><circle class="pv-defbg" cx="50" cy="50" r="50"/><g class="pv-deffg" clip-path="url(#pvc${size})"><circle cx="50" cy="38" r="19"/><ellipse cx="50" cy="95" rx="33" ry="31"/></g></svg>`;
+
+  const pvAvatar = (src, size) => src ? `<img class="pv-av" src="${src}" width="${size}" height="${size}" alt="">` : `<span class="pv-av pv-noav" style="width:${size}px;height:${size}px"></span>`;
+
+  /** "3h" -> "3 hours ago", as the phone writes it under a post (PostCard.longTimeAgo). */
+  function pvAgo(short) {
+    const m = /^(\d+)\s*([smhdw])$/.exec(String(short).trim());
+    if (!m) return short;
+    const n = Number(m[1]), unit = { s: "second", m: "minute", h: "hour", d: "day", w: "week" }[m[2]];
+    return `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+  }
+
+  /** The caption: two lines at most with "… more", as on the phone (about 44 characters a line at 14 px). */
+  function pvCaption(handle, caption) {
+    const room = 2 * 44 - handle.length - 1 - 8;
+    const cut = caption.length > room + 8;
+    const text = cut ? caption.slice(0, Math.max(0, room)).trimEnd() : caption;
+    return `<p class="pv-cap"><b>${esc(handle)}</b> ${esc(text)}${cut ? `… <span class="pv-muted">more</span>` : ""}</p>`;
+  }
+
+  /** The post's condition chip: every factor's level (between-subjects ones too), or "filler". */
+  function pvCond(p) {
+    if (p.role !== "critical") return `<span class="pv-cond filler">filler</span>`;
+    const levels = Object.entries(p.conditions || {}).map(([k, v]) => `${k}=${v}`);
+    const text = levels.length ? levels.join(" · ") : (p.cell || "critical");
+    return `<span class="pv-cond" title="${esc(`${text}\nimage: ${p.image_id}`)}">${esc(text)}</span>`;
+  }
+
+  function pvPost(p, conditions) {
+    const label = p.label;
+    return `<article class="pv-post">
+        <div class="pv-head">${pvAvatar(p.avatar, 32)}<b>${esc(p.handle)}</b>${p.verified ? pvVerified(12) : ""}
+          ${conditions ? pvCond(p) : ""}
+          <span class="pv-more">${pvIcon("more", 20)}</span></div>
         <div class="pv-img">${p.image ? `<img src="${p.image}" alt="${esc(p.image_id)}">` : `<div class="pv-missing">${esc(p.image_id)}: image missing</div>`}
-          ${p.label && p.label.style === "banner" ? `<div class="pv-banner">ⓘ ${esc(p.label.text)}</div>` : ""}</div>
-        ${p.label && p.label.style === "caption" ? `<p class="pv-labelcap">${esc(p.label.text)}</p>` : ""}
-        <p class="pv-actions">♡ &nbsp;💬&nbsp; ➤</p>
-        ${p.likes != null ? `<p><b>${Number(p.likes).toLocaleString()} likes</b></p>` : ""}
-        ${p.caption ? `<p><b>${esc(p.handle)}</b> ${esc(p.caption)}</p>` : ""}
-        ${p.n_comments > 2 ? `<p class="pv-muted">View all ${p.n_comments} comments</p>` : ""}
-        ${p.comments.map((c) => `<p><b>${esc(c.handle)}</b> ${esc(c.text)}</p>`).join("")}
-        ${p.posted_ago ? `<p class="pv-muted pv-small">${esc(p.posted_ago)} ago</p>` : ""}
-      </article>`).join("");
-    return html + `<div class="pv-phone ${r.theme === "dark" ? "dark" : ""}"><div class="pv-top">${esc(r.platform)}</div>${posts}</div>`;
+          ${label && label.style === "banner" ? `<div class="pv-banner">${pvIcon("info", 18, "white")}<span>${esc(label.text)}</span></div>` : ""}</div>
+        ${label && label.style === "caption" ? `<p class="pv-labelcap">${esc(label.text)}</p>` : ""}
+        <div class="pv-actions">${pvIcon("heart", 26)}${pvIcon("comment", 26)}${pvIcon("share", 26)}<span class="grow"></span>${pvIcon("bookmark", 26)}</div>
+        ${p.likes ? `<p class="pv-likes">${p.likes === 1 ? "1 like" : `${Number(p.likes).toLocaleString("en-US")} likes`}</p>` : ""}
+        ${p.caption ? pvCaption(p.handle, p.caption) : ""}
+        ${p.comments.length ? `<div class="pv-comments">${p.n_comments > 2 ? `<p class="pv-muted">View all ${p.n_comments} comments</p>` : ""}
+          ${p.comments.map((c) => `<p><b>${esc(c.handle)}</b> ${esc(c.text)}</p>`).join("")}</div>` : ""}
+        ${p.posted_ago ? `<p class="pv-ago">${esc(pvAgo(p.posted_ago))}</p>` : ""}
+      </article>`;
+  }
+
+  function pvPhone(r, conditions) {
+    const stories = (r.stories || []).map((s) => `<div class="pv-story"><span class="pv-ring">${pvAvatar(s.avatar, 60)}</span><span class="pv-sname">${esc(s.handle)}</span></div>`).join("");
+    return `<div class="pv-phone ${r.theme === "dark" ? "dark" : ""}">
+        <div class="pv-top"><span class="pv-word">${esc(r.platform)}</span>${pvIcon("chevron", 16)}<span class="grow"></span>${pvIcon("heart", 26)}${pvIcon("messages", 26)}</div>
+        <div class="pv-scroll">
+          <div class="pv-stories"><div class="pv-story"><span class="pv-own">${pvDefaultAvatar(62)}<span class="pv-plus">+</span></span><span class="pv-sname">Your story</span></div>${stories}</div>
+          ${r.posts.map((p) => pvPost(p, conditions)).join("")}
+        </div>
+        <div class="pv-tabs">${pvIcon("home", 26)}${pvIcon("search", 26)}${pvIcon("create", 26)}${pvIcon("reels", 26)}${pvDefaultAvatar(27)}</div>
+      </div>`;
   }
 
   async function previewRefresh() {

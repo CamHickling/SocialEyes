@@ -15,6 +15,17 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8").replace("\r\n", "\n")
 
 
+# the phone app's wordmark font (Grand Hotel, SIL OFL: android/licenses/GrandHotel-OFL.txt), for the
+# feed preview's top bar
+WORDMARK = HERE.parent / "android" / "app" / "src" / "main" / "res" / "font" / "grand_hotel.ttf"
+
+
+def _font_uri(path: Path) -> str:
+    import base64
+
+    return "data:font/ttf;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+
+
 def _svg_uri(path: Path) -> str:
     return "data:image/svg+xml," + quote(_read(path).strip(), safe=":/=',.-")
 
@@ -31,7 +42,8 @@ def render() -> str:
     """The finished page."""
     page = _read(HERE / "src" / "page.html")
     for marker, value in {"<!--LOGO-->": _logo(), "/*FAVICON*/": _svg_uri(ASSETS / "favicon.svg"),
-                          "/*MARK*/": _svg_uri(ASSETS / "socialeyes-mark.svg")}.items():
+                          "/*MARK*/": _svg_uri(ASSETS / "socialeyes-mark.svg"),
+                          "/*WORDMARK*/": _font_uri(WORDMARK)}.items():
         assert marker in page, marker
         page = page.replace(marker, value, 1)
     parts = {

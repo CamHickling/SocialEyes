@@ -12,8 +12,11 @@ from typing import Optional
 
 from ..study.compiler import compile_study
 
-IMAGE_WIDTH = 420   # preview pixels; the phone shows the full image
-AVATAR = 64
+# The preview's phone is 411 px wide (the Motorola Edge 40 Pro's width in dp), so images are sent
+# at twice that: sharp on a scaled (150-200%) laptop screen. The phone itself shows the full image.
+IMAGE_WIDTH = 840
+JPEG_QUALITY = 88
+AVATAR = 128        # the stories tray's 60-px circles, at twice that
 
 
 def _data_uri(path: Path, width: int) -> Optional[str]:
@@ -25,7 +28,7 @@ def _data_uri(path: Path, width: int) -> Optional[str]:
             if im.width > width:
                 im = im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)
             buf = io.BytesIO()
-            im.save(buf, "JPEG", quality=82)
+            im.save(buf, "JPEG", quality=JPEG_QUALITY)
     except (OSError, ValueError):
         return None
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
@@ -57,6 +60,9 @@ def feed_preview(folder: Path | str, participant_id: Optional[str] = None) -> di
             label = study.get("labels", {}).get(p["label"]) if p.get("label") else None
             posts.append({
                 "post_id": p["post_id"], "role": p["role"], "cell": p.get("cell") or "",
+                # every factor's level for this post, between-subjects ones included (a between-only
+                # study's cell is just "all")
+                "conditions": p.get("conditions") or {},
                 "handle": accounts.get(p["account_id"], {}).get("handle", p["account_id"]),
                 "verified": bool(accounts.get(p["account_id"], {}).get("verified")),
                 "avatar": avatar(p["account_id"]),
@@ -68,8 +74,14 @@ def feed_preview(folder: Path | str, participant_id: Optional[str] = None) -> di
                              for c in p.get("comments", [])[:2]],
                 "n_comments": len(p.get("comments", [])),
             })
+        # the stories tray, as the phone fills it: the accounts with stories (stories.csv order), else
+        # the feed's accounts, for the look only
+        tray_ids = list(dict.fromkeys(s["account_id"] for s in manifest.get("stories") or []))
+        if not tray_ids:
+            tray_ids = list(dict.fromkeys(p["account_id"] for p in plan["feed"]))
+        tray = [{"handle": accounts.get(a, {}).get("handle", a), "avatar": avatar(a)} for a in tray_ids]
         return {"participants": ids, "participant": pid, "platform": study["platform"]["name"],
                 "theme": study["platform"].get("theme", "light"), "group": plan.get("group_key") or "",
-                "posts": posts}
+                "posts": posts, "stories": tray}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

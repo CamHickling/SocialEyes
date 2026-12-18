@@ -91,4 +91,16 @@ def test_feed_preview(example):
     labelled = [p for p in r["posts"] if p["role"] == "critical" and "label=edited" in p["cell"]]
     assert labelled and all(p["label"]["text"] == "This image has been digitally altered" for p in labelled)
     assert all(len(p["comments"]) <= 2 for p in r["posts"])
+    # each critical post carries every factor's level, between-subjects ones too (the chip's text)
+    crit = [p for p in r["posts"] if p["role"] == "critical"]
+    assert all(set(p["conditions"]) == {"edit", "label", "comments"} for p in crit)
+    assert all(p["conditions"] == {} for p in r["posts"] if p["role"] == "filler")
+    # sharp on a scaled screen: up to twice the preview phone's 411-px width (these are 540 px: kept whole)
+    import base64
+    import io
+
+    from PIL import Image
+    with Image.open(io.BytesIO(base64.b64decode(crit[0]["image"].split(",", 1)[1]))) as im:
+        assert im.width == 540
+    assert r["stories"] and all({"handle", "avatar"} <= set(s) for s in r["stories"])
     assert feed_preview(example, "nope")["participant"] == "P001"  # an unknown id falls back to the first
