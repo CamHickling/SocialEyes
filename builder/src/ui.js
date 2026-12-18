@@ -1039,7 +1039,7 @@
       ${L.studies.map((s, i) => `<tr>
         <td><b>${esc(s.title || s.id)}</b><br><span class="hint">${esc(s.id)} · version ${esc(s.version)}</span></td>
         <td><span class="status ${STATUS[s.status]}">${esc(s.status)}${s.status === "designing" ? ` · ${s.n_errors} problem${s.n_errors === 1 ? "" : "s"}` : ""}</span></td>
-        <td>${s.n_sessions || "–"}${s.last_session ? `<br><span class="hint">last ${esc(s.last_session.slice(0, 10))}</span>` : ""}</td>
+        <td>${s.n_sessions || "–"}${s.last_session ? `<br><span class="hint nowrap">last ${esc(s.last_session.slice(0, 10))}</span>` : ""}</td>
         <td class="end">${btn(`study-open:${i}`, "Open", "", dis)} ${s.status === "designing" ? "" : btn(`study-pack:${i}`, "Package", "link", `${dis} title="One .socialeyes file that installs this study on another computer, e.g. a pilot lab's laptop"`)}</td>
       </tr>`).join("")}</tbody></table></div>`
       : `<p class="hint">No studies yet. The quickest start: copy the example below (a complete 2 x 2 x 2 study with placeholder images) and open the guide <i>Your first study</i>. Or start a new study from scratch.</p>`;

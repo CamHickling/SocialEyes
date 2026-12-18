@@ -468,9 +468,17 @@ def run(debug: bool = False) -> None:
     import webview
 
     api = Api()
+    # open maximized, so the window always fits the screen it is on (a laptop at 125% scaling
+    # has less room than the default size); un-maximized, it keeps a size that fits too
+    width, height = 1360, 900
+    try:
+        screen = webview.screens[0]
+        width, height = min(width, screen.width - 40), min(height, screen.height - 80)
+    except Exception:
+        pass
     api._window = webview.create_window(
         "SocialEyes", url=builder_page().as_uri(), js_api=api,
-        width=1360, height=900, min_size=(900, 600), text_select=True,
+        width=width, height=height, min_size=(900, 600), text_select=True, maximized=True,
     )
     # private_mode=False keeps the builder's draft (localStorage) between runs
     webview.start(debug=debug, private_mode=False)
