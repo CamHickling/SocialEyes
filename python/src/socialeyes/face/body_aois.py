@@ -183,9 +183,13 @@ def _near(mask: np.ndarray, px: int = 15) -> np.ndarray:
     return cv2.dilate(mask.astype(np.uint8), np.ones((2 * px + 1, 2 * px + 1), np.uint8)).astype(bool)
 
 
-def mask_polygon(mask: np.ndarray, min_part: float = 0.05) -> Optional[np.ndarray]:
+def mask_polygon(mask: np.ndarray, min_part: float = 0.05, detail_px: Optional[float] = None) -> Optional[np.ndarray]:
     """One polygon covering the mask: its outline, or its parts' outlines joined by zero-width
-    seams (parts smaller than ``min_part`` of the largest are dropped)."""
+    seams (parts smaller than ``min_part`` of the largest are dropped).
+
+    ``detail_px``: how far (image pixels) the polygon may stray from the mask's edge when it is
+    simplified; None: 0.4% of each part's outline length (coarse, about 12 px around a whole
+    body), as the automatic AOIs use."""
     import cv2
 
     m = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
@@ -197,7 +201,8 @@ def mask_polygon(mask: np.ndarray, min_part: float = 0.05) -> Optional[np.ndarra
     for c, a in sorted(zip(contours, areas), key=lambda ca: -ca[1]):
         if a < max(20.0, min_part * max(areas)):
             continue
-        c = cv2.approxPolyDP(c, max(1.0, 0.004 * cv2.arcLength(c, True)), True)
+        eps = max(1.0, 0.004 * cv2.arcLength(c, True)) if detail_px is None else max(0.25, float(detail_px))
+        c = cv2.approxPolyDP(c, eps, True)
         if len(c) >= 3:
             rings.append(c.reshape(-1, 2).astype(float))
     if not rings:

@@ -7,7 +7,12 @@
 
    Tools: Select (drag points; drag a mid-point to add one; double-click a point to remove it),
    Polygon (click points; click the first point or press Enter to finish), Rectangle (drag),
-   Outline (click on a thing; Shift+click or right-click for "not this"; then keep an outline). */
+   Outline (click on a thing; Shift+click or right-click for "not this"; then keep an outline, or add
+   it to / cut it out of the selected AOI). Each click refines the outline chosen before it (SAM).
+   Edge tightness and detail re-cut the outlines without running the model again.
+
+   Each AOI has a padding (mm on the phone's screen, experimental): it keeps its exact outline, and
+   the analysis also counts gaze within the padding (gaze_<name>_padded_*). Shown as a faint band. */
 (function () {
   "use strict";
 
@@ -63,11 +68,30 @@
 .aoied .cands { display: flex; gap: 6px; flex-wrap: wrap; }
 .aoied .cands .btn.on { background: var(--accent-soft); border-color: var(--accent); }
 .aoied .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.aoied .slider { display: flex; flex-direction: column; gap: 2px; }
+.aoied .slider label { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; }
+.aoied .slider label span { font-weight: 400; color: var(--muted); }
+.aoied .slider input { width: 100%; }
+.aoied .slider .ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }
+.aoied svg .pad { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .aoied .busy { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: var(--surface);
   border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; box-shadow: var(--shadow); font-size: 13px; }
 `;
 
   let S = null;   // the open editor's state
+
+  // outline settings, remembered on this computer
+  const DETAILS = [0.5, 1, 2, 4, 8];   // px the polygon may stray from the outline's edge
+  const PREFS_KEY = "socialeyes.aoieditor";
+  function prefs() {
+    try { return Object.assign({ tight: 0, detail: 1, pad: 0 }, JSON.parse(localStorage.getItem(PREFS_KEY) || "{}")); }
+    catch (e) { return { tight: 0, detail: 1, pad: 0 }; }
+  }
+  function savePrefs() {
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify({ tight: S.tight, detail: S.detail, pad: S.pad })); } catch (e) { /* private mode */ }
+  }
+  const round1 = (v) => Math.round(v * 10) / 10;
+  const aoiOf = (a) => ({ name: a.name, points: a.points, padding_mm: Number(a.padding_mm) || 0 });
 
   function colour(name, i) {
     return COLOURS[name] || SPARE[i % SPARE.length];
@@ -88,6 +112,8 @@
       opts, root, list: [], outline: "download", image: null, data: null, aois: [], sel: -1, tool: "select",
       draft: [], rect: null, clicks: [], cands: [], cand: 0, candNote: null, zoom: 1, fit: true,
       undo: [], redo: [], dirty: false, saved: false, busy: null, error: null, drag: null,
+      refine: false,   // the next click refines the chosen outline (false after Undo click / Start again)
+      ...prefs(),
     };
     window.addEventListener("keydown", onKey, true);
     root.addEventListener("click", onClick);
@@ -127,7 +153,7 @@
     S.error = null;
     try {
       const d = await call("aoi_load", "Opening the image…", S.opts.folder, image);
-      Object.assign(S, { image, data: d, aois: d.aois.map((a) => ({ name: a.name, points: a.points })), sel: -1,
+      Object.assign(S, { image, data: d, aois: d.aois.map(aoiOf), sel: -1, refine: false,
         draft: [], rect: null, clicks: [], cands: [], candNote: null, undo: [], redo: [], dirty: false, fit: true });
     } catch (e) { S.error = e.message; }
     paint();
@@ -163,7 +189,7 @@
 
   function addAoi(points) {
     snapshot();
-    S.aois.push({ name: freeName(), points: points.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]) });
+    S.aois.push({ name: freeName(), points: points.map(([x, y]) => [round1(x), round1(y)]), padding_mm: S.pad });
     S.sel = S.aois.length - 1;
     S.tool = S.tool === "outline" ? "outline" : "select";
     paint();
@@ -200,7 +226,7 @@
       const d = await call("aoi_load", "Reading the other version…", S.opts.folder, image);
       const sx = S.data.width / d.width, sy = S.data.height / d.height;
       snapshot();
-      S.aois = d.aois.map((a) => ({ name: a.name, points: a.points.map(([x, y]) => [x * sx, y * sy]) }));
+      S.aois = d.aois.map((a) => ({ ...aoiOf(a), points: a.points.map(([x, y]) => [x * sx, y * sy]) }));
       S.sel = -1;
     } catch (e) { S.error = e.message; }
     paint();
@@ -208,25 +234,69 @@
 
   // ------------------------------------------------------------ outlining
 
+  function outlineSettings(prev) {
+    return { prev: prev === undefined ? null : prev, tightness: S.tight, detail_px: S.detail };
+  }
+
   async function outlineNow() {
-    if (!S.clicks.length) { S.cands = []; paint(); return; }
+    if (!S.clicks.length) { S.cands = []; S.refine = false; paint(); return; }
+    // the outline chosen before this click goes back to SAM, which refines it
+    const prev = S.refine && S.cands[S.cand] ? S.cands[S.cand].slot : null;
     try {
       const busy = S.outline === "download" ? "Downloading the outlining model (45 MB, once)…" : "Outlining…";
-      const r = await call("aoi_outline", busy, S.opts.folder, S.image, S.clicks);
+      const r = await call("aoi_outline", busy, S.opts.folder, S.image, S.clicks, outlineSettings(prev));
       S.outline = r.backend;
       S.candNote = r.note;
       S.cands = r.outlines;
       S.cand = 0;
+      S.refine = true;
     } catch (e) { S.error = e.message; }
     paint();
+  }
+
+  let recutTimer = null;
+  function recutSoon() {   // a slider moved: cut the outlines again (no model run), once it rests
+    clearTimeout(recutTimer);
+    recutTimer = setTimeout(async () => {
+      if (!S || !S.cands.length) return;
+      const slot = S.cands[S.cand] && S.cands[S.cand].slot;
+      try {
+        const r = await call("aoi_recut", null, S.opts.folder, S.image, outlineSettings());
+        S.cands = r.outlines;
+        const i = S.cands.findIndex((c) => c.slot === slot);
+        S.cand = i >= 0 ? i : 0;
+      } catch (e) { S.error = e.message; }
+      paintSvg();
+      paintCands();   // not the whole side panel: that would drop a slider being dragged
+    }, 120);
+  }
+
+  function endClicks() {
+    S.clicks = [];
+    S.cands = [];
+    S.refine = false;
   }
 
   function keepCandidate() {
     const c = S.cands[S.cand];
     if (!c) return;
-    S.clicks = [];
-    S.cands = [];
+    endClicks();
     addAoi(c.polygon);
+  }
+
+  /** The chosen outline added to the selected AOI, or cut out of it. */
+  async function mergeCandidate(mode) {
+    const c = S.cands[S.cand], a = S.aois[S.sel];
+    if (!c || !a) return;
+    try {
+      const r = await call("aoi_merge", mode === "add" ? "Adding…" : "Cutting…", S.opts.folder, S.image,
+        a.points, c.slot, mode, outlineSettings());
+      if (!r.polygon) { S.error = `Nothing of ${a.name} would be left; Delete removes an AOI.`; paint(); return; }
+      snapshot();
+      a.points = r.polygon;
+      endClicks();
+    } catch (e) { S.error = e.message; }
+    paint();
   }
 
   // ------------------------------------------------------------ drawing
@@ -365,7 +435,7 @@
     S.tool = tool;
     S.draft = [];
     S.rect = null;
-    if (tool !== "outline") { S.clicks = []; S.cands = []; }
+    if (tool !== "outline") endClicks();
     paint();
   }
 
@@ -379,7 +449,7 @@
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "y") { ev.preventDefault(); undo(false); return; }
     const k = ev.key;
     if (k === "Escape") {
-      if (S.draft.length || S.clicks.length) { S.draft = []; S.clicks = []; S.cands = []; paint(); } else close();
+      if (S.draft.length || S.clicks.length) { S.draft = []; endClicks(); paint(); } else close();
     } else if (k === "Enter") {
       if (S.tool === "polygon") finishPolygon();
       else if (S.tool === "outline") keepCandidate();
@@ -430,8 +500,17 @@
       }
       case "cand": S.cand = Number(arg); paint(); break;
       case "keep": keepCandidate(); break;
-      case "clear-clicks": S.clicks = []; S.cands = []; paint(); break;
-      case "undo-click": S.clicks.pop(); outlineNow(); break;
+      case "clear-clicks": endClicks(); paint(); break;
+      case "undo-click": S.clicks.pop(); S.refine = false; outlineNow(); break;
+      case "merge": mergeCandidate(arg); break;
+      case "pad-all": {
+        const a = S.aois[S.sel];
+        if (!a) break;
+        snapshot();
+        S.aois.forEach((b) => { b.padding_mm = a.padding_mm; });
+        paint();
+        break;
+      }
       case "copy": copyFrom(arg); break;
       case "zoom-in": zoomBy(1.25); break;
       case "zoom-out": zoomBy(0.8); break;
@@ -442,10 +521,13 @@
   }
 
   function onChange(ev) {
+    if (ev.target.dataset.set) S.typing = null;   // a slider let go: its next drag is a new undo step
     if (ev.target.dataset.ed === "image") goTo(ev.target.value);
   }
 
   function onInput(ev) {
+    const set = ev.target.dataset.set;
+    if (set) { onSlider(set, Number(ev.target.value)); return; }
     const i = ev.target.dataset.name;
     if (i === undefined) return;
     const a = S.aois[Number(i)];
@@ -455,6 +537,62 @@
     S.dirty = true;
     paintSvg();
     paintState();
+  }
+
+  function onSlider(set, v) {
+    if (set === "tight") { S.tight = v; recutSoon(); }
+    else if (set === "detail") { S.detail = DETAILS[v] || 1; recutSoon(); }
+    else if (set === "pad") {
+      const a = S.aois[S.sel];
+      if (!a) return;
+      const key = `pad:${S.sel}`;
+      if (S.typing !== key) { snapshot(); S.typing = key; }   // one undo step per slider drag
+      a.padding_mm = v;
+      S.pad = v;                                            // new AOIs start with the last padding used
+      S.dirty = true;
+      paintSvg();
+      paintState();
+    }
+    savePrefs();
+    paintOutputs();
+  }
+
+  function imgPxPerMm() {
+    return S.data && S.data.post_width_mm ? S.data.width / S.data.post_width_mm : 0;
+  }
+
+  function candButtons() {
+    return S.cands.map((c, i) => `<button class="btn ${i === S.cand ? "on" : ""}" data-ed="cand:${i}" title="${c.area} px">${i + 1}</button>`).join("");
+  }
+
+  function paintCands() {
+    const el = S.root.querySelector(".cands");
+    if (el) el.innerHTML = candButtons();
+  }
+
+  function paintOutputs() {   // the sliders' read-outs, without redrawing the sliders being dragged
+    const out = (k, text) => { const el = S.root.querySelector(`[data-out="${k}"]`); if (el) el.textContent = text; };
+    out("tight", S.tight === 0 ? "the model's edge" : `${S.tight > 0 ? "tighter" : "looser"} (${S.tight > 0 ? "+" : ""}${S.tight})`);
+    out("detail", `within ${S.detail} px of the edge`);
+    const a = S.aois[S.sel];
+    if (a) {
+      const mm = Number(a.padding_mm) || 0;
+      out("pad", mm ? `${mm.toFixed(1)} mm (about ${Math.round(mm * imgPxPerMm())} px on this image)` : "none");
+    }
+  }
+
+  /** The polygon's edges as an SVG path, leaving out the zero-width seams that join its pieces. */
+  function edgePath(pts) {
+    const k = (p) => `${round1(p[0])},${round1(p[1])}`;
+    const n = pts.length, segs = new Set();
+    for (let i = 0; i < n; i++) segs.add(k(pts[i]) + ">" + k(pts[(i + 1) % n]));
+    let d = "";
+    for (let i = 0; i < n; i++) {
+      const a = pts[i], b = pts[(i + 1) % n];
+      if (k(a) === k(b) || segs.has(k(b) + ">" + k(a))) continue;
+      d += `M${a[0]},${a[1]}L${b[0]},${b[1]}`;
+    }
+    return d;
   }
 
   // ------------------------------------------------------------ painting
@@ -540,6 +678,11 @@
     const r = 5 / scale();
     const poly = (pts) => pts.map(([x, y]) => `${x},${y}`).join(" ");
     let h = "";
+    const k = imgPxPerMm();
+    S.aois.forEach((a, i) => {   // padding: a band as wide as the padding all round the exact outline
+      const pad = (Number(a.padding_mm) || 0) * k;
+      if (pad > 0) h += `<g opacity="${i === S.sel ? 0.28 : 0.16}"><path class="pad" d="${edgePath(a.points)}" stroke="${colour(a.name, i)}" stroke-width="${2 * pad}"/></g>`;
+    });
     S.aois.forEach((a, i) => {
       const c = colour(a.name, i), sel = i === S.sel;
       h += `<polygon class="shape ${sel ? "sel" : ""}" data-shape="${i}" points="${poly(a.points)}" fill="${c}" stroke="${c}"/>`;
@@ -586,11 +729,21 @@
       if (!S.clicks.length) h += `<p class="hint">Click on the thing to outline${S.outline === "download" ? ". The first click downloads the outlining model (45 MB, once)" : ""}.</p>`;
       else if (!S.cands.length && !S.busy) h += `<p class="hint">No outline here; try clicking somewhere else.</p>`;
       if (S.cands.length) {
-        h += `<div class="cands">${S.cands.map((c, i) => `<button class="btn ${i === S.cand ? "on" : ""}" data-ed="cand:${i}" title="${c.area} px">${i + 1}</button>`).join("")}</div>
-          <p class="hint">${S.cands.length > 1 ? "The outlines go from a part to the whole thing. " : ""}</p>
-          <div class="row"><button class="btn primary" data-ed="keep">Keep as an AOI</button></div>`;
+        const a = S.aois[S.sel];
+        h += `<div class="cands">${candButtons()}</div>
+          <p class="hint">${S.cands.length > 1 ? "The outlines go from a part to the whole thing. " : ""}${S.outline === "sam" ? "Each click refines the outline chosen here." : ""}</p>
+          <div class="row"><button class="btn primary" data-ed="keep">Keep as a new AOI</button>
+            ${a ? `<button class="btn" data-ed="merge:add" title="Add this outline to the selected AOI">Add to ${esc(a.name)}</button>
+            <button class="btn" data-ed="merge:remove" title="Cut this outline out of the selected AOI">Cut from ${esc(a.name)}</button>` : ""}</div>`;
       }
       if (S.clicks.length) h += `<div class="row"><button class="btn" data-ed="undo-click">Undo last click</button><button class="btn" data-ed="clear-clicks">Start again</button></div>`;
+      h += `<div class="slider"><label>Edge tightness <span data-out="tight"></span></label>
+          <input type="range" min="-6" max="6" step="0.5" value="${S.tight}" data-set="tight" aria-label="Edge tightness">
+          <div class="ends"><span>Looser</span><span>Tighter</span></div></div>
+        <div class="slider"><label>Detail <span data-out="detail"></span></label>
+          <input type="range" min="0" max="${DETAILS.length - 1}" step="1" value="${Math.max(0, DETAILS.indexOf(S.detail))}" data-set="detail" aria-label="Detail">
+          <div class="ends"><span>Finer</span><span>Simpler</span></div></div>
+        <p class="hint">Tighter keeps only what the model is sure belongs to the thing; looser takes in more of its uncertain edge. To build an AOI from pieces, keep the first piece, then outline the next and Add it (the new AOI stays selected).</p>`;
     }
     h += `<h3>AOIs on this image</h3>`;
     if (!S.aois.length) h += `<p class="hint">None yet: draw one with the tools on the left.</p>`;
@@ -599,9 +752,19 @@
         <input data-name="${i}" value="${esc(a.name)}" list="aoied-names" spellcheck="false" aria-label="AOI name">
         <span class="ops"><button data-ed="up:${i}" title="Earlier: wins where AOIs overlap">↑</button><button data-ed="down:${i}" title="Later">↓</button><button data-ed="sel:${i}" title="Select">✎</button><button data-ed="del:${i}" title="Delete">✕</button></span>
       </div>`).join("");
+    const a = S.aois[S.sel];
+    if (a) {
+      h += `<h3>Padding of ${esc(a.name)} <span class="exp" title="Not yet checked against real gaze data.">Experimental</span></h3>
+        <div class="slider"><label>Padding <span data-out="pad"></span></label>
+          <input type="range" min="0" max="10" step="0.5" value="${Number(a.padding_mm) || 0}" data-set="pad" aria-label="Padding in millimetres">
+          <div class="ends"><span>0 mm</span><span>10 mm</span></div></div>
+        <div class="row"><button class="btn" data-ed="pad-all">Use for every AOI on this image</button></div>
+        <p class="hint">The exact outline is kept. Gaze within the padding also counts for this AOI in the padded measures (gaze_${esc(a.name)}_padded_…), to allow for the eye tracker's error: Neon's is about 1.3–1.8°, roughly 7–12 mm at 30–40 cm. Millimetres are on the phone's screen; the band assumes the post is ${S.data ? S.data.post_width_mm : ""} mm wide there. Where padded AOIs overlap, the one higher in the list counts.</p>`;
+    }
     h += `<datalist id="aoied-names">${PRESETS.map((n) => `<option value="${n}">`).join("")}</datalist>
       <p class="hint">Where AOIs overlap, a gaze point counts for the one higher in this list, so put small ones (face) above the ones around them (body). Use the same names on every version of a post.</p>`;
     side.innerHTML = h;
+    paintOutputs();
   }
 
   window.AoiEditor = { open, isOpen: () => !!S };

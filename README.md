@@ -771,6 +771,24 @@ order AOIs are tested in, so put small ones above the ones around them. **Copy f
 the AOIs of the post's other version, to adjust. **Save** writes `aois/<image>.json` in
 LabelMe's format; the file it replaces is kept first in `aoi_history/`.
 
+While outlining, each click refines the outline you have chosen (SAM gets it back with the
+clicks, as in its own interactive use). **Edge tightness** moves the outline's edge (tighter
+keeps only what the model is sure of, looser takes in more of the uncertain edge) and
+**Detail** sets how closely the polygon follows it (within 1 px by default); both re-cut the
+outline at once without running the model again. With an AOI selected, **Add to** and **Cut
+from** merge the outline into it or cut it out, so an AOI can be built from several small,
+sure outlines.
+
+**Padding** *(experimental)*. Each AOI keeps its exact outline and can have a padding in
+millimetres on the phone's screen (0–10 mm in the editor, shown as a faint band): gaze within
+it also counts for the AOI in the padded measures, to allow for the eye tracker's error
+(Neon's is about 1.3–1.8°, roughly 7–12 mm at 30–40 cm). Fixations get both an `aoi` (exact)
+and an `aoi_padded`, with millimetres turned into image pixels per session from the phone's
+pixel density and the image's size on screen; `by_item` gets `gaze_<name>_padded_ms` and
+`gaze_<name>_padded_first_s` next to the exact columns for every AOI name that has padding
+on any image. Where padded AOIs overlap, the one first in the list counts, as for exact ones.
+The padding is saved as `padding_mm` on the AOI (LabelMe keeps the extra key).
+
 **Option B: LabelMe.** [LabelMe](https://github.com/wkentaro/labelme)
 is a free annotation tool (`pip install labelme`). Open each image, draw
 polygons or rectangles, and give each one a name such as `face`, `waist` or

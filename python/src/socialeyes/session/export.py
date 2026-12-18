@@ -308,16 +308,25 @@ def _front_camera(study: dict) -> bool:
     return bool(((study.get("logging") or {}).get("front_camera") or {}).get("enabled"))
 
 
+# an AOI name with this ending in the gaze columns is the AOI with its padding (fixations'
+# aoi_padded), e.g. gaze_waist_padded_ms
+PADDED = "_padded"
+
+
 def aoi_names(build: Path) -> list[str]:
-    """Every AOI name in the study's AOI files, in order of first appearance."""
+    """Every AOI name in the study's AOI files, in order of first appearance; an AOI with padding
+    on any image is followed by its padded measure's name (name + PADDED)."""
     manifest = json.loads((build / "study.json").read_text(encoding="utf-8"))
     names: list[str] = []
+    padded: set[str] = set()
     for img in manifest["images"].values():
         if img.get("aoi"):
             for a in json.loads((build / img["aoi"]).read_text(encoding="utf-8"))["aois"]:
                 if a["name"] not in names:
                     names.append(a["name"])
-    return names
+                if float(a.get("padding_mm") or 0) > 0:
+                    padded.add(a["name"])
+    return [m for n in names for m in ([n, n + PADDED] if n in padded else [n])]
 
 
 # by_item gaze columns that aren't an AOI's
@@ -347,7 +356,11 @@ def _gaze(fixations: Optional[pd.DataFrame], post_id: str, first_seen_ns, names:
            "gaze_inline_comments_ms": round(float(mine.loc[element == "comments", "duration_ms"].sum()), 1),
            "gaze_sheet_ms": round(float(mine.loc[sheet, "duration_ms"].sum()), 1)}
     for n in names:
-        g = f[f["aoi"].fillna("") == n]
+        col, aoi = ("aoi_padded", n[:-len(PADDED)]) if n.endswith(PADDED) else ("aoi", n)
+        if col not in f:   # fixations.csv from before padding: run socialeyes gaze again for these
+            out[f"gaze_{n}_ms"] = out[f"gaze_{n}_first_s"] = None
+            continue
+        g = f[f[col].fillna("") == aoi]
         out[f"gaze_{n}_ms"] = round(float(g["duration_ms"].sum()), 1)
         out[f"gaze_{n}_first_s"] = _since(g["t_start_ns"].min() if len(g) else None, first_seen_ns)
     return out
@@ -720,11 +733,21 @@ def _write_codebook(path: Path, manifest: dict, tables: dict[str, pd.DataFrame],
     for c in tables["by_item"].columns:
         if c.startswith("gaze_") and c.endswith("_first_s"):
             n = c[len("gaze_"):-len("_first_s")]
-            desc[c] = (f"Time from the post first coming on screen to the first fixation in AOI {n} "
-                       "(blank: never fixated)", "seconds")
+            if n.endswith(PADDED):
+                desc[c] = (f"Time from the post first coming on screen to the first fixation in AOI "
+                           f"{n[:-len(PADDED)]} grown by its padding (blank: never fixated)", "seconds")
+            else:
+                desc[c] = (f"Time from the post first coming on screen to the first fixation in AOI {n} "
+                           "(blank: never fixated)", "seconds")
         elif c.startswith("gaze_") and c.endswith("_ms") and c not in desc:
             n = c[len("gaze_"):-len("_ms")]
-            desc[c] = (f"Time fixating AOI {n} of the post's image", "milliseconds")
+            if n.endswith(PADDED):
+                desc[c] = (f"Time fixating AOI {n[:-len(PADDED)]} of the post's image, grown by its padding "
+                           "(millimetres on the screen, set per AOI in the AOI editor) to allow for the eye "
+                           "tracker's error; where padded AOIs overlap, the one first in the AOI file counts",
+                           "milliseconds")
+            else:
+                desc[c] = (f"Time fixating AOI {n} of the post's image", "milliseconds")
     for f in study["factors"]:
         desc[factor_col(f["name"])] = (f"{f['design'].capitalize()}-subjects factor {f['name']}",
                                        ", ".join(map(str, f["levels"])))

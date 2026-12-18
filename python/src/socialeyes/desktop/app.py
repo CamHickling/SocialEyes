@@ -12,6 +12,7 @@ import sys
 import threading
 import traceback
 from pathlib import Path
+from typing import Optional
 
 from .. import __version__
 from .studyfolder import (FolderError, check_folder, new_study_folder, protection_check, read_study, save_study,
@@ -34,6 +35,14 @@ def default_studies_dir() -> Path:
     from .. import settings
 
     return settings.studies_dir()
+
+
+def _detail(settings: dict) -> float:
+    """The AOI editor's outline detail (image pixels the polygon may stray from the edge), 0.25..20."""
+    from ..face.outline import DETAIL_PX
+
+    v = settings.get("detail_px")
+    return DETAIL_PX if v is None else min(max(float(v), 0.25), 20.0)
 
 
 def _reply(fn):
@@ -415,8 +424,39 @@ class Api:
         return save(folder, image, aois)
 
     @_reply
-    def aoi_outline(self, folder: str, image: str, points: list) -> dict:
-        """Outlines for clicks [[x, y, keep], ...] on the image: {backend, note, outlines}."""
+    def aoi_outline(self, folder: str, image: str, points: list, settings: Optional[dict] = None) -> dict:
+        """Outlines for clicks [[x, y, keep], ...] on the image: {backend, note, outlines}.
+        ``settings``: {prev (the slot of the outline chosen before the last click, refined by
+        SAM), tightness, detail_px}."""
+        o = self._outliner_for(folder, image)
+        st = settings or {}
+        note = None
+        if o.backend == "mediapipe" and o.why_not_sam:
+            note = f"Using the simpler outliner: SAM couldn't start ({o.why_not_sam})"
+        with self._outline_lock:
+            found = o.outline([tuple(p) for p in points], prev=st.get("prev"),
+                              tightness=float(st.get("tightness") or 0.0), detail_px=_detail(st))
+        return {"backend": o.backend, "note": note, "outlines": found}
+
+    @_reply
+    def aoi_recut(self, folder: str, image: str, settings: Optional[dict] = None) -> dict:
+        """The last clicks' outlines at another edge tightness or detail (the model isn't run again)."""
+        o = self._outliner_for(folder, image)
+        st = settings or {}
+        with self._outline_lock:
+            return {"outlines": o.recut(float(st.get("tightness") or 0.0), _detail(st))}
+
+    @_reply
+    def aoi_merge(self, folder: str, image: str, polygon: list, slot: int, mode: str,
+                  settings: Optional[dict] = None) -> dict:
+        """An AOI's polygon with the last clicks' outline ``slot`` added ("add") or cut out ("remove")."""
+        o = self._outliner_for(folder, image)
+        st = settings or {}
+        with self._outline_lock:
+            return {"polygon": o.merge(polygon, int(slot), mode, float(st.get("tightness") or 0.0), _detail(st))}
+
+    def _outliner_for(self, folder: str, image: str):
+        """The click-to-outline model, loaded on first use, with ``image`` set on it."""
         import cv2
 
         from ..face.outline import Outliner
@@ -436,10 +476,7 @@ class Api:
                 if bgr is None:
                     raise ValueError(f"can't read {image}")
                 o.set_image(bgr[:, :, ::-1].copy(), stamp)
-            note = None
-            if o.backend == "mediapipe" and o.why_not_sam:
-                note = f"Using the simpler outliner: SAM couldn't start ({o.why_not_sam})"
-            return {"backend": o.backend, "note": note, "outlines": o.outline([tuple(p) for p in points])}
+            return o
 
     @_reply
     def open_path(self, path: str) -> bool:

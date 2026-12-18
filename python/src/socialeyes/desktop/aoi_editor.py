@@ -7,6 +7,11 @@ images in the app, instead of in LabelMe.
 - ``save``: writes the AOI file in LabelMe's format (as ``socialeyes aois`` does), so it still
   opens in LabelMe. The file it replaces is kept first in ``aoi_history/`` with the time.
 - ``outline``: click-to-outline (face/outline.py), SAM when it can be had, else MediaPipe.
+
+Each AOI keeps its exact outline and a padding (``padding_mm``, experimental): how far around it,
+in millimetres on the phone's screen, gaze still counts for it in the padded measures. The editor
+shows it on the image assuming the post is POST_WIDTH_MM wide on screen; the analysis uses each
+session's own phone and layout.
 """
 from __future__ import annotations
 
@@ -18,6 +23,9 @@ from datetime import datetime
 from pathlib import Path
 
 HISTORY = "aoi_history"
+# how wide a post image is on the phone's screen, for showing padding on the image: the full width
+# of the Motorola Edge 40 Pro's screen (6.67", 20:9). Only the editor's picture uses it.
+POST_WIDTH_MM = 69.5
 MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 
 
@@ -94,13 +102,16 @@ def load(folder: Path | str, image: str) -> dict:
                 note = f"{x['aoi_file']} was drawn on a {s.width} x {s.height} copy of this image; scaled to {w} x {h}"
             else:
                 sx = sy = 1.0
-            aois = [{"name": a.name, "points": [[round(px * sx, 1), round(py * sy, 1)] for px, py in a.polygon.tolist()]}
+            aois = [{"name": a.name, "points": [[round(px * sx, 1), round(py * sy, 1)] for px, py in a.polygon.tolist()],
+                     "padding_mm": a.padding_mm}
                     for a in s.aois]
     return {"image": image, "aoi_file": x["aoi_file"], "what": x["what"], "width": w, "height": h, "src": src,
-            "aois": aois, "note": note}
+            "aois": aois, "note": note, "post_width_mm": POST_WIDTH_MM}
 
 
 def _clean(aois: list, w: int, h: int) -> list[dict]:
+    from ..study.aoi import MAX_PADDING_MM
+
     out, names = [], set()
     for a in aois:
         name = str(a.get("name", "")).strip()
@@ -112,7 +123,13 @@ def _clean(aois: list, w: int, h: int) -> list[dict]:
         pts = [[min(max(float(px), 0.0), w), min(max(float(py), 0.0), h)] for px, py in a.get("points", [])]
         if len(pts) < 3:
             raise ValueError(f"AOI {name!r} needs at least 3 points")
-        out.append({"name": name, "points": [[round(px, 1), round(py, 1)] for px, py in pts]})
+        try:
+            pad = round(float(a.get("padding_mm") or 0.0), 2)
+        except (TypeError, ValueError):
+            raise ValueError(f"AOI {name!r}: its padding must be a number of millimetres")
+        if not 0.0 <= pad <= MAX_PADDING_MM:
+            raise ValueError(f"AOI {name!r}: its padding must be between 0 and {MAX_PADDING_MM:g} mm")
+        out.append({"name": name, "points": [[round(px, 1), round(py, 1)] for px, py in pts], "padding_mm": pad})
     return out
 
 
@@ -136,7 +153,8 @@ def save(folder: Path | str, image: str, aois: list) -> dict:
     image_path = Path(*([".."] * (len(Path(x["aoi_file"]).parts) - 1)), image).as_posix()
     data = {"version": "5.4.1", "flags": {},
             "shapes": [{"label": a["name"], "points": a["points"], "group_id": None,
-                        "description": "drawn in the SocialEyes AOI editor", "shape_type": "polygon", "flags": {}}
+                        "description": "drawn in the SocialEyes AOI editor", "shape_type": "polygon", "flags": {},
+                        "padding_mm": a["padding_mm"]}
                        for a in shapes],
             "imagePath": image_path, "imageData": None, "imageHeight": h, "imageWidth": w}
     tmp = dest.with_suffix(".json.part")

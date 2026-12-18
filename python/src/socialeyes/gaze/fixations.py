@@ -6,7 +6,9 @@ samples are mapped onto the screen by the phone tracking (gaze_screen.csv), then
 was under them at that moment (the feed scrolls, so every sample is placed with the layout of its
 own time, as touches are). A fixation belongs to a post's image when most of its mapped samples
 fall on that image; its image position is their median, in the image's own pixels, and its AOI
-the one that position falls in.
+the one that position falls in. ``aoi_padded`` (experimental) is the AOI with each AOI grown by
+its padding (millimetres on the screen, turned into image pixels with the phone's pixel density
+and the image's size on screen at that moment).
 """
 from __future__ import annotations
 
@@ -24,7 +26,7 @@ from ..study.aoi import aoiset_from_json
 
 FIXATION_COLUMNS = ["fixation", "t_start_ns", "t_end_ns", "duration_ms", "step_id", "samples", "mapped",
                     "x_px", "y_px", "post_id", "element", "image_id", "img_x", "img_y", "aoi", "on_image",
-                    "img_per_screen_px"]
+                    "img_per_screen_px", "aoi_padded"]
 
 
 def read_fixations(neon_dir: Path | str) -> pd.DataFrame:
@@ -58,6 +60,10 @@ def map_fixations(fix: pd.DataFrame, gaze: pd.DataFrame, session: Session, clock
     """One row per fixation during the tracked steps (FIXATION_COLUMNS), in the session's clock.
     ``gaze`` is gaze_screen.csv (mapping.map_gaze)."""
     images, sizes, aois = build_images(build, session.participant_id)
+    try:
+        px_per_mm = session.px_per_mm
+    except (KeyError, TypeError):   # no screen density recorded: padding can't be turned into pixels
+        px_per_mm = None
     layout = Layout(session.viewport) if len(session.viewport) else None
     g = gaze.sort_values("unix_ns").reset_index(drop=True)
     gt = g["unix_ns"].to_numpy(np.int64)
@@ -80,7 +86,8 @@ def map_fixations(fix: pd.DataFrame, gaze: pd.DataFrame, session: Session, clock
                "samples": len(s), "mapped": round(len(m) / len(s), 3),
                "x_px": round(float(m["x_px"].median()), 1) if len(m) else None,
                "y_px": round(float(m["y_px"].median()), 1) if len(m) else None,
-               "post_id": "", "element": "", "image_id": "", "img_x": None, "img_y": None, "aoi": "", "on_image": 0.0}
+               "post_id": "", "element": "", "image_id": "", "img_x": None, "img_y": None, "aoi": "", "on_image": 0.0,
+               "aoi_padded": ""}
         if len(m):
             el = m[m["element"].fillna("") != ""]
             if len(el):
@@ -99,6 +106,8 @@ def map_fixations(fix: pd.DataFrame, gaze: pd.DataFrame, session: Session, clock
                            img_per_screen_px=round(float(w / rw.median()), 4))
                 if image_id in aois:
                     row["aoi"] = aois[image_id].label_points(np.array([x]), np.array([y]))[0]
+                    img_px_per_mm = px_per_mm * row["img_per_screen_px"] if px_per_mm else 0.0
+                    row["aoi_padded"] = aois[image_id].label_points_padded(np.array([x]), np.array([y]), img_px_per_mm)[0]
         rows.append(row)
     return pd.DataFrame(rows, columns=FIXATION_COLUMNS)
 
