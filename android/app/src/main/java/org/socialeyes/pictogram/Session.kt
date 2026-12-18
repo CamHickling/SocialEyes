@@ -119,8 +119,10 @@ class Session(
             return
         }
         // the researcher went on without the glasses: steps that only serve the eye tracker are
-        // skipped, so the participant doesn't calibrate or tap dots for nothing (21 Oct review)
-        if (neon == null && pkg.study.neon.autoRecord && step.type in EYE_TRACKER_STEPS) {
+        // skipped, so the participant doesn't calibrate or tap dots for nothing (21 Oct review);
+        // a demonstration study can keep them, to show an audience what they look like
+        if (neon == null && pkg.study.neon.autoRecord && !pkg.study.neon.demoStepsWithoutGlasses &&
+            step.type in EYE_TRACKER_STEPS) {
             log.event("step_skipped", fields = arrayOf("step_id" to step.id, "step_type" to step.type, "reason" to "no_eye_tracking"))
             stepIndex++
             startStep()

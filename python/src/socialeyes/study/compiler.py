@@ -715,6 +715,10 @@ def _check_design(b: StudyBundle, rep: Report) -> None:
         rep.warnings.append(f"on-screen tags aren't shown during {', '.join(untagged)}: without them its dots can't "
                             "be scored, and gaze isn't corrected for the wearer's offset; add the step to the tags' "
                             "steps (Recording)")
+    if study.neon.demo_steps_without_glasses:
+        rep.warnings.append("neon.demo_steps_without_glasses is on: without the glasses, sessions still show the "
+                            "calibration and validation steps. That is for demonstrations only; turn it off for "
+                            "a real study")
     if any(s.type == "settings_test" for s in study.procedure) and not study.neon.auto_record:
         rep.warnings.append("the settings test sets the eye tracker's scene camera, which needs \"Start and stop "
                             "the Neon recording from the app\" (Recording); without it the step is skipped")

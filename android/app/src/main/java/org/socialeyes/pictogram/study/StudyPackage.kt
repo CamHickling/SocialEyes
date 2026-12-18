@@ -128,6 +128,8 @@ data class OnScreenTagsConfig(
 data class Neon(
     val required: Boolean = false,
     @SerialName("auto_record") val autoRecord: Boolean = true,
+    /** Demonstrations only: run the eye tracker's steps even without the glasses (Session.startStep). */
+    @SerialName("demo_steps_without_glasses") val demoStepsWithoutGlasses: Boolean = false,
     @SerialName("sync_interval_s") val syncIntervalS: Double = 2.0,
     /** Scene camera exposure for the session; null leaves Companion's setting alone. */
     @SerialName("scene_exposure") val sceneExposure: SceneExposure? = null,

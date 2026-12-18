@@ -159,6 +159,10 @@ class Neon(_Strict):
     auto_record: bool = True
     """Start/stop the Neon recording from the app so the two recordings always pair up. The
     settings below are applied at that point, so they need auto_record."""
+    demo_steps_without_glasses: bool = False
+    """For a demonstration only, never a real study: run the calibration and validation steps even
+    when the session goes on without the glasses, so an audience can see them. Normally (false)
+    a session without the glasses skips those steps, so a participant doesn't tap dots for nothing."""
     sync_interval_s: float = Field(2.0, ge=0.5, le=30)
     scene_exposure: Optional[SceneExposure] = None
     """Scene camera exposure for the session; unset leaves Companion's setting alone."""
